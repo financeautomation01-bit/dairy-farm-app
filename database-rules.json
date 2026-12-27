@@ -1,0 +1,43 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "farm": {
+      "animals": {
+        ".read": "auth != null && ((auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || auth.token.email === 'worker@farm.example')",
+        ".write": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example')"
+      },
+      "photos": {
+        ".read": "auth != null && ((auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || auth.token.email === 'worker@farm.example')",
+        ".write": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example')"
+      },
+      "milk": {
+        ".read": "auth != null && ((auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || auth.token.email === 'worker@farm.example')",
+        "$id": {
+          ".write": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || (auth != null && ((auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || auth.token.email === 'worker@farm.example') && newData.exists())",
+          ".validate": "newData.child('total').isNumber() && newData.child('milkman').isNumber() && newData.child('milkman').val() <= newData.child('total').val()"
+        }
+      },
+      "events": {
+        ".read": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example')",
+        "$id": {
+          ".write": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || (auth != null && ((auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || auth.token.email === 'worker@farm.example') && (!data.exists() || data.child('at').val() === newData.child('at').val()) && newData.child('by').val() === 'worker')"
+        }
+      },
+      "payments": {
+        ".read": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example')",
+        ".write": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example')"
+      },
+      "settings": {
+        ".read": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example')",
+        ".write": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example')"
+      },
+      "rev": {
+        ".read": "auth != null && ((auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || auth.token.email === 'worker@farm.example')",
+        "$c": {
+          ".write": "auth != null && (auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || (auth != null && ((auth.token.email === 'owner@farm.example' || auth.token.email === 'brother@farm.example') || auth.token.email === 'worker@farm.example') && ($c === 'milk' || $c === 'events'))"
+        }
+      }
+    }
+  }
+}
