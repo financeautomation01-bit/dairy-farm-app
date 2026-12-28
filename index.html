@@ -25,7 +25,7 @@ img{display:block;object-fit:cover;background:var(--soft)}
 #own>header>*{position:relative}#own h1{font-size:32px;line-height:1.05;flex:1}
 #own>header button{background:#fff;color:#171513}
 #sync{font-size:14px;padding:8px 0;color:var(--dim)}#sync.bad{color:var(--brick);font-weight:600}
-nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:4px;z-index:2}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));font-size:14px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:4px;z-index:2}
 nav button{background:none;padding:8px 2px}nav button[aria-current=page]{background:var(--ink);color:var(--bg)}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .fig{background:var(--soft);border-radius:14px;padding:14px;text-align:left;font-weight:400}
@@ -51,6 +51,8 @@ label.ck{display:flex;align-items:center;gap:10px}label.ck input{width:24px;min-
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);border-radius:12px;padding:6px 8px 6px 16px;display:flex;gap:12px;align-items:center;z-index:5;width:max-content;max-width:92vw}
 #toast button{background:none;color:inherit;text-decoration:underline}
 [hidden]{display:none!important}
+nav button{font-size:14px}.parts{display:grid;grid-template-columns:1fr auto;color:var(--dim);margin-top:6px;font-variant-numeric:tabular-nums}.fig .left b{font-size:16px;margin-top:6px}.fig .left .short,.short{color:var(--brick)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 /* worker: always light and high contrast for sunlight */
 #wk{color-scheme:light;background:#fff;color:#111;min-height:100%;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;max-width:560px;margin:auto}
 #wk button{border-radius:20px;color:#111}
@@ -149,6 +151,10 @@ async function flush(){
 /* numeric keys come back as an array; empty lists as null */
 const obj=v=>Object.fromEntries(Object.entries(v||{}).filter(([,x])=>x!==null));
 const CAN=()=>worker_()?['animals','milk']:COLS;
+const sorted=(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).filter(([,x])=>x!==null).sort()):v;
+/* new data must not redraw the page under a finger, or that tap is lost */
+let touch=0;addEventListener('pointerdown',()=>touch=1,true);for(const e of['click','pointercancel'])addEventListener(e,()=>touch=0,true);addEventListener('pointerup',()=>setTimeout(()=>touch=0,400),true);
+function calm(n=0){if(dlg.open)return;if(touch&&n<20)return void setTimeout(calm,150,n+1);render()}
 async function pull(){
   if(polling||!me||document.hidden)return;polling=true;
   try{
@@ -156,9 +162,9 @@ async function pull(){
     for(const c of CAN()){
       if(revs[c]===(r[c]??0))continue;
       const q=worker_()&&c==='milk'?`orderBy=${encodeURIComponent('"$key"')}&startAt=${encodeURIComponent(JSON.stringify(add(today(),-3)))}&`:'';
-      base[c]=obj(await api('/'+c,q));revs[c]=r[c]??0;ch=true;
+      const v=obj(await api('/'+c,q));if(JSON.stringify(v,sorted)!==JSON.stringify(base[c],sorted)){base[c]=v;ch=true}revs[c]=r[c]??0;LS.set('farm.revs',revs);
     }
-    if(!loaded||ch){loaded=true;LS.set('farm.cache',base);LS.set('farm.revs',revs);refresh();if(!dlg.open)render()}
+    if(!loaded||ch){loaded=true;LS.set('farm.cache',base);LS.set('farm.revs',revs);refresh();calm()}
     if(!out.length)problem='';
     await photos();
   }catch(e){problem=why(e)}
@@ -171,7 +177,7 @@ const PH={},idb=new Promise(r=>{try{const q=indexedDB.open('farm',1);q.onupgrade
 const isPic=v=>typeof v==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v);
 async function keep(id,v){PH[id]=v;const d=await idb;if(d)try{d.transaction('photos','readwrite').objectStore('photos').put(v,id)}catch{}}
 async function loadPhotos(){const d=await idb;if(!d)return;await new Promise(r=>{const q=d.transaction('photos').objectStore('photos').openCursor();q.onsuccess=()=>{const c=q.result;if(!c)return r();if(isPic(c.value))PH[c.key]=c.value;c.continue()};q.onerror=r})}
-async function photos(){let got=false;for(const a of herd()){const id=a.photo;if(!id||PH[id]||!/^[\w-]+$/.test(id))continue;const v=await api('/photos/'+id);if(isPic(v)){await keep(id,v);got=true}}if(got&&!dlg.open)render()}
+async function photos(){let got=false;for(const a of herd()){const id=a.photo;if(!id||PH[id]||!/^[\w-]+$/.test(id))continue;const v=await api('/photos/'+id);if(isPic(v)){await keep(id,v);got=true}}if(got)calm()}
 /* a change that can be undone */
 let tt;function act(ops,msg){
   const back=ops.map(([p])=>{const[c,id]=p.split('/');return[p,S[c][id]??null]});
@@ -217,6 +223,25 @@ function jobs(){
 const prices=()=>Object.entries(S.settings.main?.prices||{'2000-01-01':0}).sort();
 const priceOn=d=>{let p=0;for(const[f,v]of prices())if(f<=d)p=+v;return p};
 const mk=(d,s)=>S.milk[d+'-'+s];
+/* homes: kept under settings (owners only). Amounts and prices are stored by start date, so old bills never change */
+const at=(h,d,z)=>{let v=z;for(const k of Object.keys(h||{}).sort())if(k<=d)v=h[k];return v};
+const HM=()=>S.settings.homes||{},homes=()=>Object.entries(HM().list||{}).sort((a,b)=>a[1].name<b[1].name?-1:1);
+const workersOn=d=>+at(HM().workers,d,3),homePrice=d=>at(HM().price,d,{c:0,b:0});
+const usual=(h,d,s)=>{const a=at(h.amt,d,{})||{};return s==='am'?{c:+a.ac||0,b:+a.ab||0}:{c:+a.pc||0,b:+a.pb||0}};
+const special=(d,s)=>S.settings['x-'+d.slice(0,7)]?.[d.slice(8)+'-'+s]||{};
+function given(id,h,d,s){if(d<h.from||(h.gone&&d>=h.gone))return{c:0,b:0};const x=special(d,s)[id];return x?{c:+x.c||0,b:+x.b||0}:usual(h,d,s)}
+const homesL=(d,s)=>homes().reduce((t,[id,h])=>{const g=given(id,h,d,s);return t+g.c+g.b},0);
+const split=(d,s)=>{const m=mk(d,s);if(!m)return null;const wk=workersOn(d),hm=homesL(d,s);return{total:m.total,man:m.milkman,wk,hm,left:Math.round((m.total-m.milkman-wk-hm)*10)/10}};
+const leftText=x=>x.left<0?`<b class="short">Short by ${n1(-x.left)} L</b>`:`<b>${n1(x.left)} L left at home</b>`;
+/* a delivery counts once its day is over, or once that milking is entered */
+function account(id,h){
+  const t=today(),mo={};let owe=+h.old||0;
+  for(let d=h.from;okDate(d)&&d<=t&&!(h.gone&&d>=h.gone);d=add(d,1))for(const s of['am','pm']){
+    if(d===t&&!mk(d,s))continue;const g=given(id,h,d,s),p=homePrice(d),r=g.c*p.c+g.b*p.b,k=d.slice(0,7);(mo[k]??={c:0,b:0,r:0}).c+=g.c;mo[k].b+=g.b;mo[k].r+=r;owe+=r}
+  const pays=Object.entries(S.payments).filter(([,p])=>p.home===id).sort((a,b)=>a[1].date<b[1].date?1:-1);
+  return{mo,pays,owe:Math.round(owe-pays.reduce((x,[,p])=>x+p.amount,0))};
+}
+const kinds=g=>[g.c?n1(g.c)+' L cow':'',g.b?n1(g.b)+' L buffalo':''].filter(Boolean).join(' + ')||'nothing';
 const recent=(d,s,n)=>Object.values(S.milk).filter(m=>m.shift===s&&m.date<d).sort((a,b)=>a.date<b.date?1:-1).slice(0,n);
 function milkAlerts(){
   const t=today(),h=new Date().getHours(),y=add(t,-1),A=[];if(!Object.keys(S.milk).length)return A;
@@ -231,10 +256,11 @@ function milkAlerts(){
 /* owner screens */
 let tab=LS.get('farm.tab','today'),filt='all';
 const REP={sick:'looks sick',heat:'is in heat',calved:'has given birth'};
+const parts=x=>`<span class="parts small"><span>Milkman</span><span>${n1(x.man)}</span><span>Workers</span><span>${n1(x.wk)}</span><span>Homes</span><span>${n1(x.hm)}</span></span><span class="left">${leftText(x)}</span>`;
 const V={
 today(){
   const t=today(),J=jobs(),R=Object.entries(S.events).filter(([,e])=>e.by==='worker'&&!e.done).sort((a,b)=>b[1].at-a[1].at),A=milkAlerts(),open=herd().filter(a=>a.br==='open'&&a.milking);
-  const box=(s,l)=>{const m=mk(t,s);return`<button class="fig" data-milk="${t}-${s}">${l}<b>${m?n1(m.total)+' L':'–'}</b><span class="small dim">${m?`Milkman ${n1(m.milkman)} L · left ${n1(m.total-m.milkman)} L`:'Tap to enter'}</span></button>`};
+  const box=(s,l)=>{const m=mk(t,s);return`<button class="fig" data-milk="${t}-${s}">${l}<b>${m?n1(m.total)+' L':'–'}</b>${m?parts(split(t,s)):'<span class="small dim">Tap to enter</span>'}</button>`};
   return`<h2>Milk today</h2><div class="pair">${box('am','Morning')}${box('pm','Evening')}</div>
   ${A.map(x=>`<div class="row now"><div><h3>${esc(x)}</h3></div></div>`).join('')}
   ${R.length?'<h2>Reports from the farm</h2>'+R.map(([id,e])=>{const a=S.animals[e.animal]||{no:'?'};return`<div class="row now">${pic(a)}<div><h3>${esc(title(a))} ${REP[e.type]||''}</h3><p class="small dim">${esc(nice(e.date))}, ${esc(new Date(e.at).toLocaleTimeString('en',{hour:'numeric',minute:'2-digit'}))}</p></div><button data-open="${esc(e.animal)}">Open</button><button data-seen="${esc(id)}">Done</button></div>`}).join(''):''}
@@ -242,8 +268,9 @@ today(){
   ${open.length?`<div class="row"><div><h3>Milking, no semen yet: ${open.map(a=>esc(a.no)).join(', ')}</h3><p class="small dim">Ask the doctor on the next visit if they are ready.</p></div></div>`:''}`},
 milk(){
   const t=today(),days=[...Array(14)].map((_,i)=>add(t,-i)),mx=Math.max(1,...days.map(d=>(mk(d,'am')?.total||0)+(mk(d,'pm')?.total||0)));
-  const mo=t.slice(0,7),L=Object.values(S.milk).filter(m=>m.date.startsWith(mo)),T=L.reduce((x,m)=>x+m.total,0),K=L.reduce((x,m)=>x+m.milkman,0),nd=new Set(L.map(m=>m.date)).size;
-  return`<h2>This month</h2><div class="pair"><div class="fig">All milk<b>${n1(T)} L</b><span class="small dim">${nd?n1(T/nd)+' L a day on average':'No entries yet'}</span></div><div class="fig">Milkman took<b>${n1(K)} L</b><span class="small dim">Left for workers, home and sale: ${n1(T-K)} L</span></div></div>
+  const mo=t.slice(0,7),L=Object.values(S.milk).filter(m=>m.date.startsWith(mo)),T=L.reduce((x,m)=>x+m.total,0),K=L.reduce((x,m)=>x+m.milkman,0),nd=new Set(L.map(m=>m.date)).size,X=L.map(m=>split(m.date,m.shift)),sum=k=>X.reduce((a,x)=>a+x[k],0);
+  return`<h2>This month</h2><div class="pair"><div class="fig">All milk<b>${n1(T)} L</b><span class="small dim">${nd?n1(T/nd)+' L a day on average':'No entries yet'}</span></div><div class="fig">Milkman took<b>${n1(K)} L</b><span class="small dim">Left after milkman: ${n1(T-K)} L</span></div></div>
+  <div class="row"><div>Workers</div><b>${n1(sum('wk'))} L</b></div><div class="row"><div>Homes</div><b>${n1(sum('hm'))} L</b></div><div class="row"><div>Left at our home</div><b>${n1(sum('left'))} L</b></div>
   <h2>Last 14 days</h2><div class="key small"><span style="--c:var(--ink)">Morning</span><span style="--c:var(--brick)">Evening</span></div>
   <div class="bars">${days.map(d=>{const a=mk(d,'am')?.total||0,b=mk(d,'pm')?.total||0;return`<button class="bar" data-day="${d}"><span class="small">${nice(d)}</span><i><span style="width:${a/mx*100}%"></span><span style="width:${b/mx*100}%"></span></i><span>${a+b?n1(a+b)+' L':'–'}</span></button>`}).join('')}</div><p class="small dim" style="margin-top:10px">Tap a day to enter or correct it.</p>`},
 animals(){
@@ -252,12 +279,19 @@ animals(){
   <div class="herd">${H.filter(F[filt][1]).map(a=>`<button data-open="${esc(a.no)}">${pic(a)}<b>${esc(title(a))}</b><span class="small dim">${esc(status(a))}</span></button>`).join('')||'<p class="dim">No animals here yet.</p>'}</div>`},
 milkman(){
   const price=priceOn(today()),m={};for(const x of Object.values(S.milk)){const k=x.date.slice(0,7);(m[k]??={l:0,r:0}).l+=x.milkman;m[k].r+=x.milkman*priceOn(x.date)}
-  const P=Object.entries(S.payments).sort((a,b)=>a[1].date<b[1].date?1:-1),old=S.settings.main?.old||0,due=old+Object.values(m).reduce((x,y)=>x+y.r,0)-P.reduce((x,[,p])=>x+p.amount,0);
+  const P=Object.entries(S.payments).filter(([,p])=>!p.home).sort((a,b)=>a[1].date<b[1].date?1:-1),old=S.settings.main?.old||0,due=old+Object.values(m).reduce((x,y)=>x+y.r,0)-P.reduce((x,[,p])=>x+p.amount,0);
   return`<h2>${due<0?'Paid in advance':'Milkman owes'}</h2><div class="fig"><b style="font-size:46px">Rs ${rs(Math.abs(due))}</b><span class="dim">At Rs ${rs(price)} per litre, from the milk entered in this app${old?`, plus Rs ${rs(old)} from before`:''}.</span></div>
   <div class="chips"><button class="main" data-pay>Add payment</button><button data-price>Price and old dues</button></div>
   <h2>By month</h2>${Object.keys(m).sort().reverse().map(k=>`<div class="row"><div><h3>${M[+k.slice(5)-1]} ${k.slice(0,4)}</h3><p class="small dim">${n1(m[k].l)} L</p></div><b>Rs ${rs(m[k].r)}</b></div>`).join('')||'<p class="dim">Starts with the first milk entry.</p>'}
-  <h2>Payments received</h2>${P.map(([id,p])=>`<div class="row"><div><h3>Rs ${rs(p.amount)}</h3><p class="small dim">${esc(nice(p.date))}</p></div><button data-delpay="${esc(id)}">Remove</button></div>`).join('')||'<p class="dim">No payment entered yet.</p>'}<p style="margin-top:32px"><button data-out>Sign out on this phone</button></p>`}};
-const TABS={today:'Today',milk:'Milk',animals:'Animals',milkman:'Milkman'};
+  <h2>Payments received</h2>${P.map(([id,p])=>`<div class="row"><div><h3>Rs ${rs(p.amount)}</h3><p class="small dim">${esc(nice(p.date))}</p></div><button data-delpay="${esc(id)}">Remove</button></div>`).join('')||'<p class="dim">No payment entered yet.</p>'}<p style="margin-top:32px"><button data-backup>Save a backup</button> <button data-out>Sign out on this phone</button></p>`}};
+V.homes=()=>{
+  const t=today(),A=homes().map(([id,h])=>[id,h,account(id,h)]),on=A.filter(([,h])=>!h.gone),all=A.reduce((x,[,,a])=>x+a.owe,0),p=homePrice(t);
+  if(!homes().length)return`<h2>Milk to homes</h2><p>Add each home once with its daily milk. The app then counts the milk and the bill by itself every day.</p><div class="chips"><button class="main" data-home="">Add home</button><button data-hprice>Prices and workers' milk</button></div>`;
+  return`<h2>Homes owe</h2><div class="fig"><b style="font-size:46px">Rs ${rs(all)}</b><span class="dim">Cow Rs ${rs(p.c)}, buffalo Rs ${rs(p.b)} per litre</span></div>${!p.c?'<div class="row now"><div><h3>Set the prices first, so bills can be counted</h3></div></div>':''}
+  <div class="chips"><button class="main" data-home="">Add home</button><button data-hprice>Prices and workers' milk</button></div>
+  <h2>Today</h2>${[['am','Morning'],['pm','Evening']].map(([s,l])=>{const g=on.map(([id,h])=>[h.name,given(id,h,t,s)]).filter(([,x])=>x.c+x.b);return`<div class="row"><div><h3>${l}: ${n1(homesL(t,s))} L</h3><p class="small dim">${g.map(([n,x])=>esc(n)+' '+kinds(x)).join(', ')||'No home'}</p></div><button data-xday="${t}-${s}">Change</button></div>`}).join('')}
+  <h2>Each home</h2>${A.map(([id,h,a])=>`<button class="row" data-hopen="${esc(id)}"><div><h3>${esc(h.name)}${h.gone?' (stopped)':''}</h3><p class="small dim">${esc(nice(h.from))==='' ?'':['am','pm'].map(s=>{const u=usual(h,t<h.from?h.from:t,s);return u.c+u.b?(s==='am'?'Morning ':'Evening ')+kinds(u):''}).filter(Boolean).join(', ')}</p></div><b class="${a.owe>0?'':'dim'}">${a.owe<0?'Advance ':''}Rs ${rs(Math.abs(a.owe))}</b></button>`).join('')}`};
+const TABS={today:'Today',milk:'Milk',animals:'Animals',milkman:'Milkman',homes:'Homes'};
 function sync(){
   const n=out.length,el=$('#sync');
   if(el){el.className=problem==='access'?'bad':'';el.textContent=problem==='access'&&n?`${n} entries could not be saved. Sign out and sign in again.`:n?`${n} waiting for internet. They will send by themselves.`:problem==='access'?'Please sign in again.':problem==='wait'?'No internet. Showing what is saved on this phone.':loaded?'All saved':'Connecting…'}
@@ -280,6 +314,51 @@ function dMilk(key){
     const t=numv(f,'t'),k=numv(f,'k');if(k>t){$('#f-err').textContent='The milkman cannot take more than the total.';return}
     dlg.close();act([['milk/'+key,{date:d,shift:s,total:t,milkman:k,at:Date.now(),by:'owner'}]],'Saved')});
   const x=dlg.querySelector('[data-x]');if(x)x.onclick=()=>{dlg.close();act([['milk/'+key,null]],'Deleted')};
+}
+const lit=(id,n,l,v)=>`<label class="small">${l}<input id="${id}" name="${n}" type="number" step="0.1" min="0" max="100" inputmode="decimal" value="${v||''}" placeholder="0"></label>`;
+const saveHomes=(o,msg)=>act([['settings/homes',{...HM(),...o}]],msg);
+function dHome(id){
+  const h=HM().list?.[id],t=today(),a=h?at(h.amt,t<h.from?h.from:t,{})||{}:{};
+  ask(`<h2 style="margin-top:0">${h?'Edit '+esc(h.name):'New home'}</h2><form><label>Name<input id="f-hn" name="n" required maxlength="40" value="${esc(h?.name)}"></label>
+  <h3>Morning, litres</h3><div class="two">${lit('f-ac','ac','Cow',a.ac)}${lit('f-ab','ab','Buffalo',a.ab)}</div><h3>Evening, litres</h3><div class="two">${lit('f-pc','pc','Cow',a.pc)}${lit('f-pb','pb','Buffalo',a.pb)}</div>
+  ${h?'<p class="small dim">New amounts count from today. Older days stay as they were.</p>':`<label>Count from<input id="f-hf" name="f" type="date" required value="${t}"></label>`}
+  <label>Owed from before (Rs)<input id="f-ho" name="o" type="number" min="0" inputmode="numeric" value="${+h?.old||''}" placeholder="0"></label><button class="main">Save</button>${shut}</form>`,f=>{
+    const from=h?.from||f.get('f'),v={};for(const k of['ac','ab','pc','pb'])v[k]=numv(f,k);const same=h&&['ac','ab','pc','pb'].every(k=>(+a[k]||0)===v[k]);
+    const amt=same?h.amt:{...h?.amt,[t<from?from:h?t:from]:v};dlg.close();
+    saveHomes({list:{...HM().list,[id||'h'+uid()]:{...h,name:f.get('n').trim(),from,amt,old:numv(f,'o')}}},'Saved')});
+}
+function dHomeOpen(id){
+  const h=HM().list?.[id];if(!h)return;const a=account(id,h);
+  ask(`<h2 style="margin-top:0">${esc(h.name)}</h2><p><b>${a.owe<0?'Paid in advance':'Owes'} Rs ${rs(Math.abs(a.owe))}</b></p>
+  ${Object.keys(a.mo).sort().reverse().slice(0,12).map(k=>`<div class="row"><div>${M[+k.slice(5)-1]} ${k.slice(0,4)}<p class="small dim">${kinds(a.mo[k])}</p></div><b>Rs ${rs(a.mo[k].r)}</b></div>`).join('')}
+  <div class="acts"><button class="main" data-hpay>Add payment</button><button data-hedit>Change daily milk</button>${h.gone?'':'<button data-hstop>Stop this home</button>'}${shut.replace('Cancel','Close')}</div>
+  ${a.pays.length?'<h3 style="margin-top:18px">Payments</h3>'+a.pays.map(([k,p])=>`<div class="row"><div>Rs ${rs(p.amount)}<p class="small dim">${esc(nice(p.date))}</p></div><button data-hdel="${esc(k)}">Remove</button></div>`).join(''):''}`);
+  const q=(x,f)=>{const b=dlg.querySelector(x);if(b)b.onclick=f};
+  q('[data-hpay]',()=>dPay(id,h.name));q('[data-hedit]',()=>dHome(id));
+  q('[data-hstop]',()=>{dlg.close();saveHomes({list:{...HM().list,[id]:{...h,gone:today()}}},h.name+' stopped from today')});
+  dlg.querySelectorAll('[data-hdel]').forEach(b=>b.onclick=()=>{dlg.close();act([['payments/'+b.dataset.hdel,null]],'Payment removed')});
+}
+function dPay(home,name){ask(`<h2 style="margin-top:0">Payment from ${esc(name)}</h2><form><label>Amount (Rs)<input id="f-amt" name="a" type="number" min="1" inputmode="numeric" required></label><label>Date<input id="f-pdate" name="d" type="date" required value="${today()}"></label><button class="main">Save</button>${shut}</form>`,f=>{dlg.close();act([['payments/'+uid(),{amount:numv(f,'a'),date:f.get('d'),at:Date.now(),...(home?{home}:{})}]],'Payment saved')})}
+/* one day's skips and extras */
+function dDay(key){
+  const d=key.slice(0,10),s=key.slice(11),L=homes().filter(([,h])=>d>=h.from&&!(h.gone&&d>=h.gone));
+  ask(`<h2 style="margin-top:0">Homes, ${s==='am'?'morning':'evening'} ${nice(d)}</h2><p class="small dim">Only this one time. Type 0 if a home skipped.</p><form>${L.map(([id,h],i)=>{const g=given(id,h,d,s);return`<h3>${esc(h.name)}</h3><div class="two">${lit('x-c'+i,'c'+i,'Cow',g.c)}${lit('x-b'+i,'b'+i,'Buffalo',g.b)}</div>`}).join('')||'<p>No homes on this day.</p>'}<button class="main">Save</button>${shut}</form>`,f=>{
+    const x={};L.forEach(([id,h],i)=>{const v={c:numv(f,'c'+i),b:numv(f,'b'+i)},u=usual(h,d,s);if(v.c!==u.c||v.b!==u.b)x[id]=v});
+    const k='x-'+d.slice(0,7),doc={...S.settings[k]},dk=d.slice(8)+'-'+s;if(Object.keys(x).length)doc[dk]=x;else delete doc[dk];
+    dlg.close();act([['settings/'+k,Object.keys(doc).length?doc:null]],'Saved')});
+}
+function dPrices(){
+  const t=today(),p=homePrice(t);
+  ask(`<h2 style="margin-top:0">Prices and workers' milk</h2><form><div class="two"><label>Cow, Rs per litre<input id="f-pcow" name="c" type="number" min="1" inputmode="numeric" required value="${+p.c||''}"></label><label>Buffalo, Rs per litre<input id="f-pbuf" name="b" type="number" min="1" inputmode="numeric" required value="${+p.b||''}"></label></div>
+  <label>Workers' milk at each milking, litres<input id="f-wk" name="w" type="number" step="0.1" min="0" max="50" inputmode="decimal" required value="${workersOn(t)}"></label><p class="small dim">Changes count from today. Older days stay as they were.</p><button class="main">Save</button>${shut}</form>`,f=>{
+    const o=HM(),first=!Object.keys(o.price||{}).length;dlg.close();
+    saveHomes({price:{...o.price,[first?'2000-01-01':t]:{c:numv(f,'c'),b:numv(f,'b')}},workers:{...o.workers,...(numv(f,'w')===workersOn(t)?{}:{[t]:numv(f,'w')})}},'Saved')});
+}
+/* a copy of all records, for safe keeping */
+async function backup(){
+  const f=new File([JSON.stringify({farm:Object.fromEntries(COLS.map(c=>[c,S[c]]))})],'dairy-farm-backup-'+today()+'.json',{type:'application/json'});
+  try{if(/iPhone|iPad/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]}))return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast('Backup saved in Downloads');
 }
 const log=(a,type,date,note)=>['events/'+uid(),{animal:String(a.no),type,date,note:note||'',at:Date.now(),by:'owner',done:true}];
 const LOG={sick:'Reported sick',heat:'Seen in heat',calved:'Gave birth',semen:'Semen given',pregyes:'Pregnancy confirmed',pregno:'Not pregnant',dry:'Stopped milking',milk:'Started milking'};
@@ -331,16 +410,21 @@ $('#own').addEventListener('click',e=>{
   else if('worker'in d)go('worker');
   else if('out'in d)signOut();
   else if(d.milk)dMilk(d.milk);
-  else if(d.day)ask(`<h2 style="margin-top:0">${nice(d.day)}</h2><div class="acts">${['am','pm'].map(s=>{const m=mk(d.day,s);return`<button data-ms="${d.day}-${s}">${s==='am'?'Morning':'Evening'}: ${m?n1(m.total)+' L, milkman '+n1(m.milkman)+' L':'not entered'}</button>`}).join('')}${shut}</div>`);
+  else if(d.day)ask(`<h2 style="margin-top:0">${nice(d.day)}</h2><div class="acts">${['am','pm'].map(s=>{const m=mk(d.day,s);return`<button data-ms="${d.day}-${s}">${s==='am'?'Morning':'Evening'}: ${m?n1(m.total)+' L, milkman '+n1(m.milkman)+' L':'not entered'}</button>${m?`<p class="small dim">Workers ${n1(split(d.day,s).wk)}, homes ${n1(split(d.day,s).hm)}. ${leftText(split(d.day,s))}</p>`:''}${homes().length?`<button data-xs="${d.day}-${s}">${s==='am'?'Morning':'Evening'} homes: skipped or extra</button>`:''}`}).join('')}${shut}</div>`);
   else if(d.open)dAnimal(d.open);
   else if(d.seen)act([['events/'+d.seen,{...S.events[d.seen],done:true}]],'Marked done');
   else if(d.filt){filt=d.filt;owner()}
   else if('new'in d)dEdit(null);
-  else if('pay'in d)ask(`<h2 style="margin-top:0">Payment from milkman</h2><form><label>Amount (Rs)<input id="f-amt" name="a" type="number" min="1" inputmode="numeric" required></label><label>Date<input id="f-pdate" name="d" type="date" required value="${today()}"></label><button class="main">Save</button>${shut}</form>`,f=>{dlg.close();act([['payments/'+uid(),{amount:numv(f,'a'),date:f.get('d'),at:Date.now()}]],'Payment saved')});
+  else if('pay'in d)dPay('','milkman');
+  else if('home'in d)dHome(d.home);
+  else if(d.hopen)dHomeOpen(d.hopen);
+  else if('hprice'in d)dPrices();
+  else if(d.xday)dDay(d.xday);
+  else if('backup'in d)backup();
   else if('price'in d){const s=S.settings.main||{};ask(`<h2 style="margin-top:0">Price and old dues</h2><form><label>Price per litre (Rs)<input id="f-price" name="p" type="number" min="1" inputmode="numeric" required value="${priceOn(today())}"></label><label>Owed from before this app (Rs)<input id="f-old" name="o" type="number" min="0" inputmode="numeric" value="${+s.old||0}"></label><p class="small dim">A new price counts from today. Older milk keeps its old price.</p><button class="main">Save</button>${shut}</form>`,f=>{dlg.close();act([['settings/main',{...s,prices:{...Object.fromEntries(prices()),[today()]:numv(f,'p')},old:numv(f,'o')}]],'Saved')})}
   else if(d.delpay)act([['payments/'+d.delpay,null]],'Payment removed');
 });
-dlg.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if('shut'in b.dataset)dlg.close();if(b.dataset.ms)dMilk(b.dataset.ms)});
+dlg.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if('shut'in b.dataset)dlg.close();if(b.dataset.ms)dMilk(b.dataset.ms);if(b.dataset.xs)dDay(b.dataset.xs)});
 
 /* worker screens: pictures and numbers only */
 const I=(b,v='0 0 100 100')=>`<svg viewBox="${v}" aria-hidden="true">${b}</svg>`;
@@ -385,7 +469,7 @@ function worker(){
 /* tapping the cloud sends at once and, if that fails, shows why for whoever is helping */
 async function sendNow(){
   fault='';toast('…');await tick();
-  const n=out.length;toast(n?`${n} not sent. ${navigator.onLine?'':'Phone says no internet. '}${fault||'Still sending'} (v2)`:'✓');
+  const n=out.length;toast(n?`${n} not sent. ${navigator.onLine?'':'Phone says no internet. '}${fault||'Still sending'} (v3)`:'✓');
 }
 function finish(){w={at:'done'};worker();setTimeout(()=>{if(w.at==='done'){w={at:'home'};if(mode==='worker')worker()}},2200)}
 $('#wk').addEventListener('click',e=>{
